@@ -1,0 +1,41 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Timeline Satelit ke Video</title>
+<body style="margin:0;background:#111;color:#eee;font:16px sans-serif;text-align:center">
+<p>Pilih rute.json: <input type="file" id="f" accept=".json"></p><p><select id="m"><option value="full">Seluruh peta</option><option value="follow">Kamera mengikuti (lebih detail)</option></select>
+<select id="s"><option>30</option><option selected>60</option><option>90</option></select> detik
+<button id="b" disabled>Buat video</button></p><p id="st">Butuh internet. Jangan tutup atau kunci layar saat merekam.</p>
+<canvas id="c" width="1080" height="1920" style="width:100%;max-width:360px"></canvas>
+<script>
+let P,Q,D,fit;const W=1080,H=1920,c=document.getElementById('c'),x=c.getContext('2d'),$=i=>document.getElementById(i);
+const pr=(la,lo)=>{const s=Math.sin(la*Math.PI/180);return[(lo+180)/360*256,(.5-Math.log((1+s)/(1-s))/(4*Math.PI))*256]};
+function prep(){Q=P.map(p=>pr(p[1],p[2]));D=[0];
+for(let i=1;i<P.length;i++){const k=111.2*Math.hypot(P[i][1]-P[i-1][1],P[i][2]-P[i-1][2]);D.push(D[i-1]+Math.min(k,3)+.02)}
+const xs=Q.map(q=>q[0]),ys=Q.map(q=>q[1]),x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);
+fit={x:(x0+x1)/2,y:(y0+y1)/2,z:Math.log2(Math.min(960/(x1-x0),1500/(y1-y0)))};
+}
+$('f').onchange=async e=>{try{P=JSON.parse(await e.target.files[0].text());prep();$('b').disabled=false;$('st').textContent='Rute dimuat: '+P.length+' titik'}catch(_){$('st').textContent='File tidak terbaca. Pilih rute.json.'}};
+function at(f){const d=f*D[D.length-1];let l=1,h=D.length-1;while(l<h){const m=l+h>>1;D[m]<d?l=m+1:h=m}
+const t=Math.max(0,Math.min(1,(d-D[l-1])/(D[l]-D[l-1])));return{i:l,x:Q[l-1][0]+(Q[l][0]-Q[l-1][0])*t,y:Q[l-1][1]+(Q[l][1]-Q[l-1][1])*t}}
+const cache=new Map();
+function need(v){const z=Math.min(18,Math.ceil(v.z)),k=2**(v.z-z),n=2**z/256,S=256*k,ox=v.x*2**v.z-W/2,oy=v.y*2**v.z-H/2,o=[];
+for(let i=Math.floor(ox/S);i*S<ox+W;i++)for(let j=Math.floor(oy/S);j*S<oy+H;j++)o.push([`${z}/${j}/${i}`,i*S-ox,j*S-oy,S]);return o}
+function load(key){return new Promise(r=>{const im=new Image;im.crossOrigin='anonymous';im.onload=()=>{cache.set(key,im);r(1)};im.onerror=()=>r(0);im.src='https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/'+key})}
+function draw(v,f){x.fillStyle='#000';x.fillRect(0,0,W,H);
+for(const[k,a,b,S]of need(v)){const im=cache.get(k);if(im)x.drawImage(im,a,b,S+1,S+1)}
+const s=2**v.z,X=q=>(q[0]-v.x)*s+W/2,Y=q=>(q[1]-v.y)*s+H/2,p=at(f);
+x.lineJoin=x.lineCap='round';x.beginPath();x.moveTo(X(Q[0]),Y(Q[0]));for(let i=1;i<p.i;i++)x.lineTo(X(Q[i]),Y(Q[i]));x.lineTo(X([p.x,p.y]),Y([p.x,p.y]));
+x.strokeStyle='#000a';x.lineWidth=10;x.stroke();x.strokeStyle='#ffd400';x.lineWidth=5;x.stroke();
+x.beginPath();x.arc(X([p.x,p.y]),Y([p.x,p.y]),16,0,7);x.fillStyle='#ff2d55';x.fill();x.strokeStyle='#fff';x.lineWidth=5;x.stroke();
+x.fillStyle='#000a';x.fillRect(0,0,W,150);x.fillRect(0,H-60,W,60);x.fillStyle='#fff';x.textAlign='center';x.font='bold 56px sans-serif';
+x.fillText(new Date(P[p.i][0]*1000).toLocaleDateString('id-ID',{day:'numeric',month:'long',year:'numeric',timeZone:'Asia/Jakarta'}),W/2,95);
+x.font='26px sans-serif';x.fillText('Imagery © Esri, Maxar, Earthstar Geographics',W/2,H-20)}
+$('b').onclick=async()=>{$('b').disabled=true;const full=$('m').value=='full',dur=+$('s').value,N=dur*30;
+const cams=[];let cx=Q[0][0],cy=Q[0][1];for(let n=0;n<=N;n++){const p=at(n/N);cx+=(p.x-cx)*.08;cy+=(p.y-cy)*.08;cams.push(full?fit:{x:cx,y:cy,z:14.5})}
+const keys=[...new Set(cams.flatMap(v=>need(v).map(t=>t[0])))];let done=0,bad=0;
+for(let i=0;i<keys.length;i+=8)await Promise.all(keys.slice(i,i+8).map(async k=>{if(!cache.has(k)&&!await load(k))bad++;$('st').textContent=`Memuat satelit ${++done}/${keys.length}`}));
+if(bad>keys.length*.1){$('st').textContent='Gambar satelit gagal dimuat. Cek internet lalu coba lagi.';$('b').disabled=false;return}
+const type=['video/mp4;codecs=avc1.640028','video/mp4','video/webm'].find(t=>MediaRecorder.isTypeSupported(t)),ext=type.includes('mp4')?'mp4':'webm';
+draw(cams[0],0);const rec=new MediaRecorder(c.captureStream(30),{mimeType:type,videoBitsPerSecond:12e6}),ch=[];
+rec.ondataavailable=e=>ch.push(e.data);rec.onstop=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(ch,{type}));a.download='timeline.'+ext;a.textContent='Unduh video ('+ext+')';a.style.color='#ffd400';$('st').replaceChildren(a);$('b').disabled=false};
+rec.start();const t0=performance.now();$('st').textContent='Merekam…';
+(function step(t){const n=Math.max(0,Math.min(N,Math.floor((t-t0)/1000*30)));draw(cams[n],n/N);if(t-t0<(dur+2)*1000)requestAnimationFrame(step);else rec.stop()})(t0)};
+</script>
